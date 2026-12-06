@@ -10,6 +10,10 @@ MABI HUB 是瑪奇 Mobile 的 Windows 桌面工具入口，提供生活助手、
 
 如果這個工具對你有幫助，歡迎在 [Ko-fi 支持 Kai](https://ko-fi.com/kai1120)。
 
+## 下載與安裝
+
+到 [GitHub Releases](https://github.com/a71287300/Mabi-M-LifeAssistant/releases) 下載 Windows x64 ZIP，解壓縮整個資料夾，再執行 `MabiLifeAssistant.exe`。請將模型與其他附帶檔案留在解壓縮後的資料夾內。生活助手不需要另外安裝 .NET 或 Python，內嵌職業攻略需要網路與 Microsoft Edge WebView2 Runtime。
+
 ## 功能
 
 - MABI HUB 首頁與側邊模組導覽。
@@ -17,22 +21,30 @@ MABI HUB 是瑪奇 Mobile 的 Windows 桌面工具入口，提供生活助手、
 - 職業攻略：直接在程式內開啟 [瑪奇 Mobile S1 符文攻略](https://mabi-mobile-s1-rune-guide.constantmyna16.chatgpt.site/)。
 - 歷史紀錄模組：保存生活助手活動摘要，最多保留最近 100 筆。
 - 自動偵測並連結唯一的瑪奇 Mobile 視窗，提供唯讀即時預覽；也可手動切換角色視窗。
+- 支援 720p、1080p、1440p 和直式視窗。直式採集指南會自動捲動以尋找所選技能。
+- 可關閉即時預覽，或將目標預覽更新率設為 5、10、15 或 30 FPS。
 - 按 `C` 開啟角色面板，辨識「生活力」卡片與生活力指南。
 - 使用 RapidOCR／ONNX Runtime 在本機辨識繁體中文，預設使用 CPU。
 - 自動定位所選技能的綠色「進行」按鈕，確認後執行十次採集。
 - 搜尋整張遊戲畫面的指南針、工作圖案與載入轉場畫面。
-- 工作中會暫停點擊；辨識不確定時也會暫停，不猜測位置。
+- 能辨識遊戲的「跳過對話」按鈕，處理阻擋採集流程的 NPC 對話。
+- 採集中會等待這輪結束，背包超重時可依設定執行整理。無法確認畫面時會等待或顯示錯誤。
 - 支援全域快捷鍵：預設 `PageUp` 開始、`PageDown` 暫停，可在介面中修改。
 - 錯誤訊息包含辨識階段與完整堆疊，可直接複製診斷內容。
 
 ## 使用方式
 
 1. 開啟瑪奇 Mobile，助手會自動連結遊戲視窗；先開助手、再開遊戲也會持續偵測。若有多個遊戲視窗，請從清單選取角色。
-2. 確認左側預覽畫面正確，選擇要執行的生活技能。
+2. 確認左側預覽畫面正確。如需調整大小，先將遊戲切回一般視窗模式，再選擇 720p、1080p、1440p 或直式。接著選擇要執行的生活技能。
 3. 按「開始自動生活」，或使用預設 `PageUp`。
 4. 程式會等待條件符合後，在指定遊戲視窗中按 `C`，等待約 2 秒，再辨識生活力指南與採集項目。
 5. 每輪完成十次採集後，等待工作圖案消失並確認指南針穩定，再開始下一輪。
 6. 按「暫停」、`PageDown` 或 `Esc` 停止流程。`Esc` 永遠保留為緊急暫停鍵。
+
+### 自動延續工作與背包整理
+
+- **自動延續工作**預設開啟。若目前技能缺少工具或道具，助手會取消提示並切換到下一個生活技能。關閉後遇到缺少道具會停止。
+- **自動清理背包**預設關閉。開啟後，助手會在背包超重時依遊戲內的「大膽整理」規則整理，並在確認完成後接續採集。整理可能販售或分解高級道具，請先在遊戲內確認整理規則與勾選項目。
 
 ## 輸入穩定
 
@@ -62,6 +74,7 @@ MabiLifeAssistant/
 ├─ MainWindow.xaml.cs         # 導覽、UI 事件、快捷鍵與流程入口
 ├─ PortalModule.cs            # 入口層功能模組目錄與能力標示
 ├─ AutomationOrchestrator.cs  # 可測試的自動化回合流程
+├─ BackpackCleanup.cs         # 超重處理、整理確認與返回採集
 ├─ AutomationSettings.cs      # 設定讀寫、版本遷移與快捷鍵安全規則
 ├─ WorkStateRoundTracker.cs   # 工作回合狀態機與去抖動
 ├─ SkillCatalog.cs            # 八種支援的生活技能
@@ -88,7 +101,7 @@ MabiLifeAssistant/
 
 ## GitHub Actions
 
-- `CI` 會在 push、pull request 和手動執行時還原、建置、執行測試並產生 Windows x64 發布檔。
+- `CI` 會在推送至 `main` 或 `master`、開啟或更新 pull request，以及手動執行時還原、建置、執行測試和收集覆蓋率，並驗證 Windows x64 打包與發布版 OCR 啟動。
 - `Release` 會在推送 `v*` 標籤時建立 GitHub Release，並附上 `MabiLifeAssistant-<版本>-win-x64.zip`。
 - 本機也可以用 `dotnet test .\tests\MabiLifeAssistant.Tests\MabiLifeAssistant.Tests.csproj -c Release` 執行同一批核心測試。
 
@@ -109,9 +122,9 @@ dotnet build .\MabiLifeAssistant.csproj -c Release
 .\publish.ps1
 ```
 
-單檔發佈位置：`dist-final\MabiLifeAssistant.exe`。執行生活助手不需要另外安裝 .NET 或 Python；內嵌職業攻略需要網路與 Microsoft Edge WebView2 Runtime。
+打包結果位於 `dist-final/`，執行檔為 `MabiLifeAssistant.exe`。分享或部署時請打包整個資料夾。
 
-目前公開版本為 `v0.1.0`。從 GitHub 乾淨建置可以使用：
+從 GitHub 乾淨建置可以使用：
 
 ```powershell
 git clone https://github.com/a71287300/Mabi-M-LifeAssistant.git
