@@ -58,6 +58,11 @@ internal sealed class WorkStateRoundTracker
     {
         WaitingForRoundActivity = true;
         RoundWorkSeen = false;
+        ResetObservations();
+    }
+
+    public void ResetObservations()
+    {
         IdleAfterWorkVotes = 0;
         WorkIndicatorActive = false;
         WorkStateUnknown = true;

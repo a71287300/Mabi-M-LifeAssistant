@@ -46,8 +46,8 @@
     <circle cx="404" cy="178" r="18" fill="url(#accent)"/>
     <text x="398" y="183" class="badge">02</text>
     <text x="434" y="179" class="node-title">等待開始條件</text>
-    <text x="394" y="217" class="node-copy">輸入穩定（可關閉）</text>
-    <text x="394" y="239" class="node-copy">畫面與指南針穩定</text>
+    <text x="394" y="217" class="node-copy">鍵鼠停止操作 3 秒</text>
+    <text x="394" y="239" class="node-copy">指南針畫面穩定 5 秒</text>
   </g>
   <path d="M620 206 H670" stroke="#82cda1" stroke-width="3" marker-end="url(#arrow)"/>
 

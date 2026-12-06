@@ -14,8 +14,11 @@ internal interface IGameWindowService
     BitmapSource CaptureClient(IntPtr handle);
     bool Focus(IntPtr handle);
     void Click(IntPtr handle, WpfPoint point);
-    IReadOnlyList<WpfPoint?> FindProceedButtons(BitmapSource source);
-    WpfPoint? FindConfirmationButton(BitmapSource source);
+    void PressEscape(IntPtr handle);
+    void PressInventory(IntPtr handle);
+    Task DragAsync(IntPtr handle, WpfPoint from, WpfPoint to, Func<bool> shouldStop, CancellationToken cancellationToken);
+    IReadOnlyList<WpfPoint?> FindProceedButtons(BitmapSource source, IReadOnlyList<RecognizedLine> guideLines);
+    WpfPoint? FindConfirmationButton(BitmapSource source, IReadOnlyList<RecognizedLine>? lines = null);
 }
 
 internal sealed class NativeGameWindowService : IGameWindowService
@@ -27,8 +30,14 @@ internal sealed class NativeGameWindowService : IGameWindowService
     public bool Focus(IntPtr handle) => GameWindowService.Focus(handle);
 
     public void Click(IntPtr handle, WpfPoint point) => GameWindowService.Click(handle, point);
+    public void PressEscape(IntPtr handle) => GameWindowService.PressEscape(handle);
+    public void PressInventory(IntPtr handle) => GameWindowService.PressInventory(handle);
+    public Task DragAsync(IntPtr handle, WpfPoint from, WpfPoint to, Func<bool> shouldStop, CancellationToken cancellationToken) =>
+        GameWindowService.DragAsync(handle, from, to, shouldStop, cancellationToken);
 
-    public IReadOnlyList<WpfPoint?> FindProceedButtons(BitmapSource source) => GameWindowService.FindProceedButtons(source);
+    public IReadOnlyList<WpfPoint?> FindProceedButtons(BitmapSource source, IReadOnlyList<RecognizedLine> guideLines) =>
+        GameWindowService.FindProceedButtons(source, guideLines);
 
-    public WpfPoint? FindConfirmationButton(BitmapSource source) => GameWindowService.FindConfirmationButton(source);
+    public WpfPoint? FindConfirmationButton(BitmapSource source, IReadOnlyList<RecognizedLine>? lines = null) =>
+        GameWindowService.FindConfirmationButton(source, lines);
 }

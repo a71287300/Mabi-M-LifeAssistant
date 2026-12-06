@@ -34,4 +34,10 @@ $ocrModelDestination = Join-Path $publishDirectory "models\v6"
 New-Item -ItemType Directory -Path $ocrModelDestination -Force | Out-Null
 Copy-Item -Path (Join-Path $ocrModelSource '*') -Destination $ocrModelDestination -Recurse -Force
 
+& $dotnetCommand run --project "$PSScriptRoot\tools\RecognitionStartupCheck\RecognitionStartupCheck.csproj" `
+  -c Release -- $publishDirectory
+if ($LASTEXITCODE -ne 0) {
+    throw "Published OCR startup check failed with exit code $LASTEXITCODE"
+}
+
 Write-Host "Created $publishDirectory\MabiLifeAssistant.exe"

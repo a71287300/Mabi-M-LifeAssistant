@@ -1,7 +1,8 @@
 <Window x:Class="MabiLifeAssistant.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Mabi Life · 生活助手" Icon="/MabiLifeAssistant;component/assets/app-icon.ico" Width="1180" Height="850" MinWidth="1000" MinHeight="740" Language="zh-TW"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="MABI HUB · 瑪奇工具入口" Icon="/MabiLifeAssistant;component/assets/app-icon.ico" Width="1280" Height="850" MinWidth="1120" MinHeight="740" Language="zh-TW"
         FontFamily="Microsoft JhengHei UI, Segoe UI Variable Text, Segoe UI" FontSize="13"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
@@ -23,17 +24,59 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="104" />
         </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="206" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Portal navigation -->
+        <Border x:Name="SidebarPanel" Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Background="#17211B" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="16" Padding="14,16" Margin="0,0,18,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="34" Height="34" CornerRadius="10" Background="#294236" BorderBrush="#496451" BorderThickness="1" ClipToBounds="True">
+                            <Image Source="/MabiLifeAssistant;component/assets/app-icon.png" Stretch="Uniform" Margin="3" />
+                        </Border>
+                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="MABI HUB" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Mint}" />
+                            <TextBlock Text="工具入口" FontSize="10" Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Border Height="1" Background="{StaticResource Line}" Margin="0,17,0,15" />
+                </StackPanel>
+                <StackPanel Grid.Row="1">
+                    <TextBlock Text="工作區" FontSize="10" FontWeight="Bold" Foreground="#718277" Margin="3,0,0,8" />
+                    <Button x:Name="HomeNavButton" Content="⌂  首頁總覽" Tag="home" Style="{StaticResource SmallButton}" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,7" Click="HomeNavigationClick" />
+                    <Button x:Name="LifeNavButton" Content="◈  生活助手" Tag="life" Style="{StaticResource SmallButton}" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,7" Click="LifeNavigationClick" />
+                    <Button x:Name="GuidesNavButton" Content="✧  職業攻略" Tag="guides" Style="{StaticResource SmallButton}" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,7" Click="ModuleNavigationClick" />
+                    <Button x:Name="HistoryNavButton" Content="▤  歷史紀錄" Tag="history" Style="{StaticResource SmallButton}" HorizontalContentAlignment="Left" Padding="12,10" Click="ModuleNavigationClick" />
+                </StackPanel>
+                <StackPanel Grid.Row="2">
+                    <Border Background="#1C2B22" BorderBrush="#304B3A" BorderThickness="1" CornerRadius="10" Padding="10,9" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="目前版本" FontSize="9" Foreground="#819087" />
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="SettingsNavButton" Content="⚙  設定" Tag="settings" Style="{StaticResource SmallButton}" HorizontalContentAlignment="Left" Padding="12,10" Click="ModuleNavigationClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="1,0,1,15">
+        <Grid x:Name="HeaderPanel" Grid.Row="0" Grid.Column="1" Margin="1,0,1,15">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Width="42" Height="42" CornerRadius="13" Background="#294236" BorderBrush="#496451" BorderThickness="1" Margin="0,0,13,0" ClipToBounds="True">
                     <Image Source="/MabiLifeAssistant;component/assets/app-icon.png" Stretch="Uniform" Margin="4" />
                 </Border>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="MABI  /  LIFE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Mint}" />
-                    <TextBlock Text="瑪奇生活助手" FontSize="21" FontWeight="SemiBold" Margin="0,2,0,0" />
+                    <TextBlock Text="MABI  /  HUB" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Mint}" />
+                    <TextBlock Text="瑪奇工具入口" FontSize="21" FontWeight="SemiBold" Margin="0,2,0,0" />
                 </StackPanel>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -51,23 +94,33 @@
         </Grid>
 
         <!-- Main workspace -->
-        <Grid Grid.Row="1">
+        <Grid x:Name="LifeWorkspacePanel" Grid.Row="1" Grid.Column="1" Visibility="Collapsed">
             <Grid.ColumnDefinitions><ColumnDefinition Width="0.95*"/><ColumnDefinition Width="1.05*"/></Grid.ColumnDefinitions>
             <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="18" Margin="0,0,9,0">
                 <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="01  /  遊戲視窗" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Mint}" />
-                            <TextBlock Text="選取角色所在的視窗" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" />
+                            <TextBlock Text="自動連結遊戲視窗" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" />
                         </StackPanel>
-                        <Button Grid.Column="1" Content="重新整理" Style="{StaticResource SmallButton}" Click="RefreshWindowsClick" VerticalAlignment="Center" />
+                        <Button x:Name="RefreshWindowsButton" Grid.Column="1" Content="重新偵測" Style="{StaticResource SmallButton}" Click="RefreshWindowsClick" VerticalAlignment="Center" />
                     </Grid>
                     <Grid Grid.Row="1" Margin="0,14,0,12">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <ComboBox x:Name="WindowComboBox" ItemTemplate="{StaticResource WindowChoiceTemplate}" Style="{StaticResource FieldCombo}"
-                                  SelectionChanged="WindowSelectionChanged" VerticalContentAlignment="Center" Height="38" />
+                                  SelectionChanged="WindowSelectionChanged" VerticalContentAlignment="Center" Height="38" ToolTip="會自動連結唯一的瑪奇 Mobile 視窗，也可手動切換角色視窗。" />
+                        <TextBlock x:Name="WindowDetectionStatusText" Grid.Row="1" Grid.ColumnSpan="2" Text="正在自動尋找瑪奇 Mobile…" FontSize="10" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                        <StackPanel x:Name="WindowSizePresets" Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,9,0,0" IsEnabled="False">
+                            <TextBlock Text="遊戲視窗大小" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Content="720p" Tag="720" Click="ResizeGameWindowClick" Style="{StaticResource SmallButton}" Padding="9,5" ToolTip="遊戲畫面 1280 × 720" />
+                            <Button Content="1080p" Tag="1080" Click="ResizeGameWindowClick" Style="{StaticResource SmallButton}" Padding="9,5" Margin="6,0,0,0" ToolTip="遊戲畫面 1920 × 1080" />
+                            <Button Content="1440p" Tag="1440" Click="ResizeGameWindowClick" Style="{StaticResource SmallButton}" Padding="9,5" Margin="6,0,0,0" ToolTip="遊戲畫面 2560 × 1440" />
+                            <Button Content="直式" Tag="portrait" Click="ResizeGameWindowClick" Style="{StaticResource SmallButton}" Padding="9,5" Margin="6,0,0,0" ToolTip="依螢幕可用高度調整成直式遊戲視窗" />
+                        </StackPanel>
+                        <TextBlock x:Name="WindowResizeStatusText" Grid.Row="3" Grid.ColumnSpan="2" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" FontSize="10" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,6,0,0" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
                             <Button Content="按下 C" Style="{StaticResource SmallButton}" Margin="8,0,0,0" Click="OpenMenuClick" ToolTip="將遊戲帶到前景並按下 C" />
                             <Button x:Name="RecognizeLifePowerButton" Content="辨識生活力" Style="{StaticResource SmallButton}" Margin="7,0,0,0" Click="RecognizeLifePowerClick" ToolTip="辨識生活力卡片並在預覽上標記" />
@@ -77,15 +130,23 @@
                     <Border Grid.Row="2" Background="{StaticResource PanelInset}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
                         <Grid x:Name="PreviewHost" Background="#0D120F" ClipToBounds="True">
                             <Image Source="/MabiLifeAssistant;component/assets/life-map-bg.png" Stretch="UniformToFill" Opacity="0.32" IsHitTestVisible="False" />
-                            <TextBlock x:Name="PreviewPlaceholder" Text="選取遊戲視窗後，這裡會顯示即時預覽" FontSize="12" Foreground="#748279" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" />
+                            <TextBlock x:Name="PreviewPlaceholder" Text="偵測到遊戲視窗後，這裡會自動顯示即時預覽" FontSize="12" Foreground="#748279" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" />
                             <Image x:Name="PreviewImage" Stretch="Uniform" IsHitTestVisible="False" Visibility="Collapsed" />
                             <Canvas x:Name="PreviewOverlay" IsHitTestVisible="False" ClipToBounds="True" SizeChanged="PreviewOverlaySizeChanged" />
                             <Border x:Name="PreviewTag" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="11" Background="#D91A241E" CornerRadius="6" Padding="8,5" Visibility="Collapsed">
-                                <StackPanel Orientation="Horizontal"><Ellipse x:Name="PreviewDot" Width="6" Height="6" Fill="{StaticResource Mint}" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock x:Name="PreviewTagText" Text="即時預覽" FontSize="10" Foreground="#DFE9E1" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><Ellipse Width="6" Height="6" Fill="{StaticResource Mint}" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock Text="即時預覽" FontSize="10" Foreground="#DFE9E1" /></StackPanel>
                             </Border>
                         </Grid>
                     </Border>
-                    <Grid Grid.Row="3" Margin="1,13,1,0">
+                    <Grid Grid.Row="3" Margin="1,10,1,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <CheckBox x:Name="PreviewEnabledCheckBox" Content="顯示預覽" VerticalAlignment="Center" Foreground="{StaticResource TextMain}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Label Content="預覽 FPS" Target="{Binding ElementName=PreviewFrameRateComboBox}" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Padding="0" Margin="0,0,8,0" />
+                            <ComboBox x:Name="PreviewFrameRateComboBox" Style="{StaticResource FieldCombo}" Width="70" Height="30" VerticalContentAlignment="Center" ToolTip="目標更新頻率，實際速度取決於擷取效能。" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Grid.Row="4" Margin="1,7,1,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock x:Name="PreviewHelpText" Text="即時預覽只供確認視窗；開始後會自動辨識生活力與採集項目。" FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" />
@@ -161,22 +222,24 @@
                     </UniformGrid>
                     <StackPanel Grid.Row="2" Margin="0,6,0,0">
                         <TextBlock x:Name="SkillTargetHelpText" Text="會先確認指南，再依畫面文字定位所選技能" FontSize="11" Foreground="{StaticResource TextMuted}" TextAlignment="Center" />
-                        <TextBlock Text="固定流程：停止操作 5 秒後開始；會搜尋整張遊戲畫面的指南針與工作圖案，工作中暫停檢查。" FontSize="10" Foreground="#819087" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0" />
+                        <TextBlock Text="會搜尋遊戲畫面的指南針與工作圖案，工作中暫停檢查。" FontSize="10" Foreground="#819087" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0" />
                     </StackPanel>
                 </Grid>
             </Border>
         </Grid>
 
         <!-- Automation options -->
-        <Border Grid.Row="2" Background="#17211C" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="13,10" Margin="0,12,0,0">
+        <Border x:Name="AutomationOptionsPanel" Grid.Row="2" Grid.Column="1" Background="#17211C" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="13,10" Margin="0,12,0,0" Visibility="Collapsed">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <CheckBox x:Name="InputStabilityCheckBox" Content="等待輸入穩定" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextMain}" VerticalAlignment="Center" Checked="InputStabilityChanged" Unchecked="InputStabilityChanged" />
-                        <TextBlock Text="鍵盤與滑鼠停止操作 5 秒後才開始" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="10,1,0,0" />
-                    </StackPanel>
-                    <TextBlock Text="輸入穩定會偵測全域鍵盤與滑鼠；程式自動送出的操作不會重設計時。關閉後只等待畫面穩定。" FontSize="10" Foreground="#819087" Margin="1,5,0,0" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="鍵盤與滑鼠須停止操作 3 秒" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                    <CheckBox x:Name="AutoContinueWorkCheckBox" Content="自動延續工作" FontSize="11" Foreground="{StaticResource TextMain}"
+                              Margin="18,0,0,0" VerticalAlignment="Center"
+                              ToolTip="開啟時，缺少道具會接續下一個生活技能。關閉時會停止並保留提示。" />
+                    <CheckBox x:Name="AutoCleanBackpackCheckBox" Content="自動清理背包" FontSize="11" Foreground="{StaticResource TextMain}"
+                              Margin="18,0,0,0" VerticalAlignment="Center"
+                              ToolTip="背包超重時依遊戲的大膽整理規則執行整理，包含確認可能販售或分解的高級道具。" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
                     <TextBlock Text="開始" FontSize="10" Foreground="#819087" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -188,7 +251,7 @@
         </Border>
 
         <!-- Start / pause strip -->
-        <Border Grid.Row="3" Background="#19221E" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="15" Padding="15,12" Margin="0,12,0,0">
+        <Border x:Name="RunStripPanel" Grid.Row="3" Grid.Column="1" Background="#19221E" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="15" Padding="15,12" Margin="0,12,0,0" Visibility="Collapsed">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Border x:Name="RunStateCard" Background="#16241D" BorderBrush="#3B5A48" BorderThickness="1" CornerRadius="12" Padding="10,7" Margin="0,0,16,0" VerticalAlignment="Stretch">
@@ -244,6 +307,179 @@
                         </ControlTemplate>
                     </Button.Template>
                 </Button>
+            </Grid>
+        </Border>
+
+        <!-- Portal home -->
+        <Border x:Name="HomePanel" Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="28" Visibility="Visible">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <TextBlock Text="MABI HUB  /  工作台" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Mint}" />
+                    <TextBlock Text="今天想使用哪一項工具？" FontSize="27" FontWeight="SemiBold" Margin="0,5,0,0" />
+                </StackPanel>
+                <Grid Grid.Row="1" Margin="0,24,0,20">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="#1C2B22" BorderBrush="#3A5A45" BorderThickness="1" CornerRadius="14" Padding="10" Margin="0,0,8,0">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Border x:Name="HomeLifeArtwork" CornerRadius="8">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="/MabiLifeAssistant;component/assets/home/life-assistant.png" Stretch="UniformToFill" />
+                                </Border.Background>
+                            </Border>
+                            <StackPanel Grid.Row="1" Margin="8,14,8,8">
+                                <TextBlock Text="生活助手" FontSize="21" FontWeight="SemiBold" />
+                                <TextBlock Text="採集、採礦、伐木與其他生活技能流程。" FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                <Button Content="開啟生活助手  →" Style="{StaticResource SmallButton}" Padding="11,8" HorizontalAlignment="Left" Margin="0,13,0,0" Click="LifeNavigationClick" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Column="1" Background="#19241F" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="10" Margin="8,0,0,0">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Border x:Name="HomeGuideArtwork" CornerRadius="8">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="/MabiLifeAssistant;component/assets/home/profession-guide.png" Stretch="UniformToFill" />
+                                </Border.Background>
+                            </Border>
+                            <StackPanel Grid.Row="1" Margin="8,14,8,8">
+                                <TextBlock Text="職業攻略" FontSize="21" FontWeight="SemiBold" />
+                                <TextBlock Text="查看 S1 賽季的職業符文搭配。" FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                <Button Content="查閱職業攻略  →" Style="{StaticResource SmallButton}" Padding="11,8" HorizontalAlignment="Left" Margin="0,13,0,0" Tag="guides" Click="ModuleNavigationClick" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+                <Border Grid.Row="2" Background="#141C18" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="11" Padding="13,11">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <Ellipse Width="8" Height="8" Fill="{StaticResource Mint}" VerticalAlignment="Center" Margin="0,0,9,0" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="HomeStatusTitle" Text="入口層已就緒" FontSize="11" FontWeight="SemiBold" />
+                            <TextBlock x:Name="HomeStatusDetail" Text="開啟遊戲後會自動連結視窗。" FontSize="10" Foreground="{StaticResource TextMuted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <TextBlock x:Name="HomeSessionText" Text="尚未選取遊戲視窗" FontSize="10" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <Border x:Name="ProfessionGuidesPanel" Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="8" Visibility="Collapsed">
+            <Grid>
+                <wv2:WebView2 x:Name="GuideWebView" NavigationCompleted="GuideNavigationCompleted" Visibility="Hidden" />
+                <StackPanel x:Name="GuideStatusPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                    <TextBlock x:Name="GuideStatusText" Text="正在載入職業攻略…" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" TextAlignment="Center" />
+                    <Button x:Name="RetryGuideButton" Content="重新載入" Style="{StaticResource SmallButton}" Click="RetryGuideClick" HorizontalAlignment="Center" Padding="12,8" Margin="0,12,0,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Portal settings -->
+        <Border x:Name="SettingsPanel" Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="24" Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <TextBlock Text="06  /  工作偏好" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Mint}" />
+                    <TextBlock Text="設定" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,0" />
+                    <TextBlock Text="管理生活助手的快捷鍵與文字辨識。" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0" />
+                </StackPanel>
+                <Border Grid.Row="1" Background="#19241F" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,14" Margin="0,22,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="全域快捷鍵" FontSize="13" FontWeight="SemiBold" />
+                            <TextBlock Text="修改後會同時套用到生活助手與入口層。" FontSize="10" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,12,0">
+                            <TextBlock Text="開始" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <Button x:Name="SettingsStartHotkeyButton" Content="PageUp" Style="{StaticResource SmallButton}" Padding="10,6" MinWidth="72" Click="EditStartHotkeyClick" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="停止" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <Button x:Name="SettingsStopHotkeyButton" Content="PageDown" Style="{StaticResource SmallButton}" Padding="10,6" MinWidth="78" Click="EditStopHotkeyClick" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Border Grid.Row="2" Background="#19241F" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,14" Margin="0,0,0,10">
+                    <StackPanel>
+                        <CheckBox x:Name="OcrHardwareAccelerationCheckBox" Content="啟用 OCR 硬體加速" Foreground="{StaticResource TextMain}" FontWeight="SemiBold" />
+                        <TextBlock Text="讓相容的顯示卡協助文字辨識。變更後重新開啟助手即可套用。" FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <TextBlock x:Name="OcrAccelerationStatusText" FontSize="11" Foreground="{StaticResource Mint}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="3" Background="#141C18" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,14" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="本機資料與隱私" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock x:Name="SettingsStoragePathText" Text="設定檔：載入中…" FontSize="10" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                        <TextBlock Text="生活助手的畫面辨識與歷史摘要都保留在本機。" FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+                <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,14,0,0">
+                    <TextBlock Text="按 Esc 仍保留為緊急暫停。" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                    <Button Content="回到首頁" Style="{StaticResource SmallButton}" Padding="12,8" Margin="16,0,0,0" Click="HomeNavigationClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Local activity history -->
+        <Border x:Name="HistoryPanel" Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="24" Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="05  /  本機資料" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Mint}" />
+                        <TextBlock Text="活動紀錄" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,0" />
+                        <TextBlock Text="查看生活助手的本機活動摘要。" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="重新整理" Style="{StaticResource SmallButton}" Padding="12,8" VerticalAlignment="Center" Click="RefreshHistoryClick" />
+                </Grid>
+                <Border Grid.Row="1" Background="#141C18" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,20,0,10">
+                    <TextBlock x:Name="HistorySummaryText" Text="目前還沒有活動紀錄。" FontSize="11" Foreground="{StaticResource TextMuted}" />
+                </Border>
+                <Grid Grid.Row="2">
+                    <ListBox x:Name="HistoryListBox" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#19241F" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="100" /><ColumnDefinition Width="*" /><ColumnDefinition Width="180" /><ColumnDefinition Width="90" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding TimeText}" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Margin="14,0,12,0">
+                                            <TextBlock Text="{Binding ActivityText}" FontSize="12" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding WindowText}" FontSize="10" Foreground="{StaticResource TextMuted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding OutcomeText}" FontSize="11" Foreground="{StaticResource Mint}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="3" Text="{Binding DurationText}" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="HistoryEmptyText" Text="完成一次生活助手流程後，活動摘要會出現在這裡。" FontSize="12" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                </Grid>
+                <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+                    <TextBlock Text="資料只保存於本機 AppData，不會自動上傳。" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                    <Button Content="回到首頁" Style="{StaticResource SmallButton}" Padding="12,8" Margin="16,0,0,0" Click="HomeNavigationClick" />
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>
