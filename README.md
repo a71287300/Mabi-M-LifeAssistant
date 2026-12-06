@@ -1,8 +1,10 @@
-# Mabi Life｜瑪奇生活助手
+# MABI HUB｜瑪奇工具入口
 
 作者：**RenKai**
 
-簡潔的 Windows 桌面助手，協助執行瑪奇 Mobile 的生活技能。程式只分析使用者指定的遊戲視窗，支援八種採集項目：日常採集、採礦、伐木、剪羊毛、鋤地、收割、採集藥草與昆蟲採集。
+MABI HUB 是瑪奇 Mobile 的 Windows 桌面工具入口，提供生活助手、S1 職業攻略、歷史紀錄與設定。
+
+生活助手只分析使用者指定的遊戲視窗，支援八種採集項目：日常採集、採礦、伐木、剪羊毛、鋤地、收割、採集藥草與昆蟲採集。
 
 > 目前版本只提供繁體中文介面與繁體中文 OCR。
 
@@ -10,19 +12,22 @@
 
 ## 功能
 
-- 選取指定遊戲視窗，提供唯讀即時預覽。
+- MABI HUB 首頁與側邊模組導覽。
+- 生活助手模組：執行生活技能自動流程。
+- 職業攻略：直接在程式內開啟 [瑪奇 Mobile S1 符文攻略](https://mabi-mobile-s1-rune-guide.constantmyna16.chatgpt.site/)。
+- 歷史紀錄模組：保存生活助手活動摘要，最多保留最近 100 筆。
+- 自動偵測並連結唯一的瑪奇 Mobile 視窗，提供唯讀即時預覽；也可手動切換角色視窗。
 - 按 `C` 開啟角色面板，辨識「生活力」卡片與生活力指南。
-- 使用 RapidOCR／ONNX Runtime 在本機 CPU 辨識繁體中文。
+- 使用 RapidOCR／ONNX Runtime 在本機辨識繁體中文，預設使用 CPU。
 - 自動定位所選技能的綠色「進行」按鈕，確認後執行十次採集。
 - 搜尋整張遊戲畫面的指南針、工作圖案與載入轉場畫面。
 - 工作中會暫停點擊；辨識不確定時也會暫停，不猜測位置。
 - 支援全域快捷鍵：預設 `PageUp` 開始、`PageDown` 暫停，可在介面中修改。
-- 可選擇是否等待「輸入穩定」。
 - 錯誤訊息包含辨識階段與完整堆疊，可直接複製診斷內容。
 
 ## 使用方式
 
-1. 開啟瑪奇 Mobile，在視窗清單選取角色所在的遊戲視窗。
+1. 開啟瑪奇 Mobile，助手會自動連結遊戲視窗；先開助手、再開遊戲也會持續偵測。若有多個遊戲視窗，請從清單選取角色。
 2. 確認左側預覽畫面正確，選擇要執行的生活技能。
 3. 按「開始自動生活」，或使用預設 `PageUp`。
 4. 程式會等待條件符合後，在指定遊戲視窗中按 `C`，等待約 2 秒，再辨識生活力指南與採集項目。
@@ -31,9 +36,7 @@
 
 ## 輸入穩定
 
-「輸入穩定」代表全域鍵盤與滑鼠停止操作一段時間。預設需要連續 5 秒沒有使用者的鍵盤輸入、滑鼠移動、點擊或滾輪操作；程式自行送出的操作不會重設計時。啟用時，還必須同時符合遊戲畫面穩定 5 秒才會開始。
-
-關閉此選項後，程式只等待畫面穩定。這適合使用者希望繼續操作其他程式，但仍要讓助手根據遊戲畫面自動開始的情況。
+生活助手固定等待鍵盤與滑鼠停止操作 3 秒，並確認指南針畫面穩定 5 秒，才會開始操作。程式自行送出的輸入不會重設計時。
 
 ## 快捷鍵
 
@@ -47,7 +50,7 @@
 
 ## 辨識與安全行為
 
-生活力與技能文字使用隨程式附帶的 RapidOCR 模型，在本機 CPU 執行，不需要 Python，也不會把畫面傳出電腦。工作狀態使用內附的 CPU 分類模型與畫面特徵搜尋；指南針位置會依畫面自動搜尋，不依賴固定右下角座標。
+生活力與技能文字使用隨程式附帶的 RapidOCR 模型，在本機執行。可在「設定」開啟「啟用 OCR 硬體加速」，重新開啟助手後使用相容顯示卡。若 GPU 無法使用，程式會改用 CPU，並在設定中顯示目前模式。工作狀態分類、按鈕搜尋與畫面擷取仍使用原有方式。
 
 若生活力文字、技能卡片、進行按鈕或確認按鈕無法確認，程式會停止並顯示原因。即時預覽只供查看，所有遊戲操作都會送到使用者選取的指定視窗。
 
@@ -55,8 +58,9 @@
 
 ```text
 MabiLifeAssistant/
-├─ MainWindow.xaml            # WPF 介面
-├─ MainWindow.xaml.cs         # UI 事件、快捷鍵與流程入口
+├─ MainWindow.xaml            # MABI HUB 外殼、首頁與生活助手畫面
+├─ MainWindow.xaml.cs         # 導覽、UI 事件、快捷鍵與流程入口
+├─ PortalModule.cs            # 入口層功能模組目錄與能力標示
 ├─ AutomationOrchestrator.cs  # 可測試的自動化回合流程
 ├─ AutomationSettings.cs      # 設定讀寫、版本遷移與快捷鍵安全規則
 ├─ WorkStateRoundTracker.cs   # 工作回合狀態機與去抖動
@@ -73,7 +77,8 @@ MabiLifeAssistant/
 ├─ models/work-state-model.json # 工作狀態模型
 ├─ assets/                     # 圖示、背景與技能圖案
 ├─ tools/                      # 訓練與驗證工具
-├─ docs/                       # 操作流程、流程圖與去識別化示意圖
+├─ docs/                       # 操作流程、開發計畫、流程圖與示意圖
+├─ CONTEXT.md                  # 領域詞彙與功能邊界
 ├─ publish.ps1                 # Windows x64 發佈腳本
 ├─ LICENSE                     # 授權條款
 └─ NOTICE                      # 作者標示
@@ -85,7 +90,7 @@ MabiLifeAssistant/
 
 - `CI` 會在 push、pull request 和手動執行時還原、建置、執行測試並產生 Windows x64 發布檔。
 - `Release` 會在推送 `v*` 標籤時建立 GitHub Release，並附上 `MabiLifeAssistant-<版本>-win-x64.zip`。
-- 本機也可以用 `dotnet test .\tests\MabiLifeAssistant.Tests\MabiLifeAssistant.Tests.csproj -c Release` 執行同一批核心測試，目前共 21 項。
+- 本機也可以用 `dotnet test .\tests\MabiLifeAssistant.Tests\MabiLifeAssistant.Tests.csproj -c Release` 執行同一批核心測試。
 
 ## 操作流程
 
@@ -104,7 +109,7 @@ dotnet build .\MabiLifeAssistant.csproj -c Release
 .\publish.ps1
 ```
 
-單檔發佈位置：`dist-final\MabiLifeAssistant.exe`。執行已發布版本不需要另外安裝 .NET 或 Python。
+單檔發佈位置：`dist-final\MabiLifeAssistant.exe`。執行生活助手不需要另外安裝 .NET 或 Python；內嵌職業攻略需要網路與 Microsoft Edge WebView2 Runtime。
 
 目前公開版本為 `v0.1.0`。從 GitHub 乾淨建置可以使用：
 
@@ -131,7 +136,7 @@ python .\tools\validate_work_state.py --model .\models\work-state-model.json --d
 
 ## 隱私與限制
 
-程式不讀取遊戲內部記憶體，只擷取指定視窗畫面並在本機辨識。請確認使用方式符合遊戲服務條款；程式不保證適用於遊戲更新後的畫面變更。
+生活助手只擷取指定視窗畫面並在本機辨識，活動摘要也保留於本機。職業攻略直接連線至攻略網站。
 
 ## 第三方與免責聲明
 

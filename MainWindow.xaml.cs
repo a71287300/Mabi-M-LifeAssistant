@@ -1,3 +1,4 @@
+using Microsoft.Web.WebView2.Core;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
@@ -9,6 +10,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using WpfButton = System.Windows.Controls.Button;
+using WpfBrush = System.Windows.Media.Brush;
 using WpfRadioButton = System.Windows.Controls.RadioButton;
 using WpfColor = System.Windows.Media.Color;
 using WpfRectangle = System.Windows.Shapes.Rectangle;
@@ -18,20 +21,28 @@ namespace MabiLifeAssistant;
 
 public partial class MainWindow : Window
 {
-    private const int IdleSeconds = AutomationOrchestrator.StabilitySeconds;
+    private static readonly Uri GuideUri = new("https://mabi-mobile-s1-rune-guide.constantmyna16.chatgpt.site/");
     private static string[] SkillNames => SkillCatalog.Names;
 
     private readonly ObservableCollection<WindowChoice> _windows = new();
     private readonly UserActivityMonitor _activityMonitor;
     private readonly DispatcherTimer _previewTimer;
+    private readonly DispatcherTimer _windowScanTimer;
     private readonly AutomationSettings _settings;
+    private readonly bool _useGpuAtStartup;
+    private readonly ActivityHistoryStore _historyStore;
     private CancellationTokenSource? _runCancellation;
+    private ActivityHistoryEntry? _activeHistoryEntry;
     private ScreenTextRecognizer? _recognizer;
     private string? _recognitionUnavailableReason;
     private int _selectedSkillIndex;
+    private int _previewRevision;
     private bool _captureBusy;
+    private bool _resizingGameWindow;
+    private bool _refreshingWindows;
     private bool _testingRecognition;
     private bool _closing;
+    private bool _guideRequested;
     private HotkeyCaptureTarget _hotkeyCaptureTarget;
     private string _automationStage = "尚未開始";
     private string? _lastDebugDetails;
@@ -43,116 +54,481 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => ApplyDarkTitleBar();
         WindowComboBox.ItemsSource = _windows;
         _settings = AutomationSettingsStore.Load();
+        _useGpuAtStartup = _settings.EnableOcrHardwareAcceleration;
+        OcrHardwareAccelerationCheckBox.IsChecked = _useGpuAtStartup;
+        OcrHardwareAccelerationCheckBox.Checked += OcrAccelerationSettingChanged;
+        OcrHardwareAccelerationCheckBox.Unchecked += OcrAccelerationSettingChanged;
+        _historyStore = new ActivityHistoryStore();
         _selectedSkillIndex = Math.Clamp(_settings.SelectedSkillIndex, 0, SkillNames.Length - 1);
         ((WpfRadioButton)FindName($"Skill{_selectedSkillIndex}")!).IsChecked = true;
-        InputStabilityCheckBox.IsChecked = _settings.RequireInputStability;
         UpdateHotkeyLabels();
+        AutoContinueWorkCheckBox.IsChecked = _settings.AutoContinueWork;
+        AutoContinueWorkCheckBox.Checked += AutoContinueWorkChanged;
+        AutoContinueWorkCheckBox.Unchecked += AutoContinueWorkChanged;
+        AutoCleanBackpackCheckBox.IsChecked = _settings.AutoCleanBackpack;
+        AutoCleanBackpackCheckBox.Checked += AutoCleanBackpackChanged;
+        AutoCleanBackpackCheckBox.Unchecked += AutoCleanBackpackChanged;
         SaveSettings(); // Drop old coordinate calibration settings; positions are now found from the selected game's text.
 
         _activityMonitor = new UserActivityMonitor(OnEmergencyStop);
         _activityMonitor.ConfigureHotkeys(_settings.StartHotkeyVirtualKey, _settings.StopHotkeyVirtualKey);
         _activityMonitor.HotkeyPressed += UserHotkeyPressed;
-        _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(750) };
+        _previewTimer = new DispatcherTimer();
         _previewTimer.Tick += PreviewTimerTick;
-        RefreshWindows();
+        PreviewEnabledCheckBox.IsChecked = _settings.PreviewEnabled;
+        PreviewFrameRateComboBox.ItemsSource = AutomationSettingsStore.PreviewFrameRates;
+        PreviewFrameRateComboBox.SelectedItem = _settings.PreviewFramesPerSecond;
+        ApplyPreviewSettings();
+        PreviewEnabledCheckBox.Checked += PreviewSettingsChanged;
+        PreviewEnabledCheckBox.Unchecked += PreviewSettingsChanged;
+        PreviewFrameRateComboBox.SelectionChanged += PreviewSettingsChanged;
+        LifeWorkspacePanel.IsVisibleChanged += (_, _) => UpdatePreviewState();
+        StateChanged += (_, _) => UpdatePreviewState();
+        _windowScanTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _windowScanTimer.Tick += (_, _) => RefreshWindows();
+        RefreshWindows(reportStatus: true);
         UpdateRecognitionUi();
-        Loaded += async (_, _) =>
+        Loaded += (_, _) =>
         {
             try
             {
                 // Initialize RapidOCR on the WPF startup thread so model loading
                 // errors are shown before the user starts automation.
-                _recognizer = ScreenTextRecognizer.Create();
+                _recognizer = ScreenTextRecognizer.Create(_useGpuAtStartup);
             }
             catch (Exception ex)
             {
                 _recognitionUnavailableReason = ex.Message;
             }
             UpdateRecognitionUi();
-            if (SelectedWindow is not null)
-                _previewTimer.Start();
-            await RefreshPreviewAsync();
+            UpdateSelectedWindow();
+            _windowScanTimer.Start();
         };
+        ShowHomeModule();
     }
 
     private WindowChoice? SelectedWindow => WindowComboBox.SelectedItem as WindowChoice;
     private bool IsRunning => _runCancellation is not null;
 
-    private void RefreshWindowsClick(object sender, RoutedEventArgs e) => RefreshWindows();
+    private void HomeNavigationClick(object sender, RoutedEventArgs e) => ShowHomeModule();
 
-    private void RefreshWindows()
+    private void LifeNavigationClick(object sender, RoutedEventArgs e) => ShowLifeAssistantModule();
+
+    private void HistoryNavigationClick(object sender, RoutedEventArgs e) => ShowHistoryModule();
+
+    private void ModuleNavigationClick(object sender, RoutedEventArgs e)
     {
+        var module = (sender as WpfButton)?.Tag?.ToString();
+        if (!string.IsNullOrWhiteSpace(module))
+        {
+            if (string.Equals(module, "history", StringComparison.OrdinalIgnoreCase))
+                ShowHistoryModule();
+            else if (string.Equals(module, "guides", StringComparison.OrdinalIgnoreCase))
+                _ = ShowProfessionGuidesModuleAsync();
+            else if (string.Equals(module, "settings", StringComparison.OrdinalIgnoreCase))
+                ShowSettingsModule();
+
+        }
+    }
+
+    private void ShowHomeModule()
+    {
+        HomePanel.Visibility = Visibility.Visible;
+        HistoryPanel.Visibility = Visibility.Collapsed;
+        SettingsPanel.Visibility = Visibility.Collapsed;
+        ProfessionGuidesPanel.Visibility = Visibility.Collapsed;
+        LifeWorkspacePanel.Visibility = Visibility.Collapsed;
+        AutomationOptionsPanel.Visibility = Visibility.Collapsed;
+        RunStripPanel.Visibility = Visibility.Collapsed;
+        SetNavigationSelection(HomeNavButton);
+    }
+
+    private void ShowLifeAssistantModule()
+    {
+        HomePanel.Visibility = Visibility.Collapsed;
+        HistoryPanel.Visibility = Visibility.Collapsed;
+        SettingsPanel.Visibility = Visibility.Collapsed;
+        ProfessionGuidesPanel.Visibility = Visibility.Collapsed;
+        LifeWorkspacePanel.Visibility = Visibility.Visible;
+        AutomationOptionsPanel.Visibility = Visibility.Visible;
+        RunStripPanel.Visibility = Visibility.Visible;
+        SetNavigationSelection(LifeNavButton);
+    }
+
+    private void ShowHistoryModule()
+    {
+        HomePanel.Visibility = Visibility.Collapsed;
+        SettingsPanel.Visibility = Visibility.Collapsed;
+        ProfessionGuidesPanel.Visibility = Visibility.Collapsed;
+        LifeWorkspacePanel.Visibility = Visibility.Collapsed;
+        AutomationOptionsPanel.Visibility = Visibility.Collapsed;
+        RunStripPanel.Visibility = Visibility.Collapsed;
+        HistoryPanel.Visibility = Visibility.Visible;
+        SetNavigationSelection(HistoryNavButton);
+        RefreshHistoryView();
+    }
+
+    private void ShowSettingsModule()
+    {
+        HomePanel.Visibility = Visibility.Collapsed;
+        HistoryPanel.Visibility = Visibility.Collapsed;
+        ProfessionGuidesPanel.Visibility = Visibility.Collapsed;
+        LifeWorkspacePanel.Visibility = Visibility.Collapsed;
+        AutomationOptionsPanel.Visibility = Visibility.Collapsed;
+        RunStripPanel.Visibility = Visibility.Collapsed;
+        SettingsPanel.Visibility = Visibility.Visible;
+        SettingsStoragePathText.Text = $"設定檔：{AutomationSettingsStore.DefaultPath}";
+        SetNavigationSelection(SettingsNavButton);
+    }
+
+    private async Task ShowProfessionGuidesModuleAsync()
+    {
+        HomePanel.Visibility = Visibility.Collapsed;
+        HistoryPanel.Visibility = Visibility.Collapsed;
+        SettingsPanel.Visibility = Visibility.Collapsed;
+        LifeWorkspacePanel.Visibility = Visibility.Collapsed;
+        AutomationOptionsPanel.Visibility = Visibility.Collapsed;
+        RunStripPanel.Visibility = Visibility.Collapsed;
+        ProfessionGuidesPanel.Visibility = Visibility.Visible;
+        SetNavigationSelection(GuidesNavButton);
+        if (!_guideRequested)
+            await LoadGuideAsync();
+    }
+
+    private async void RetryGuideClick(object sender, RoutedEventArgs e) => await LoadGuideAsync();
+
+    private async Task LoadGuideAsync()
+    {
+        _guideRequested = true;
+        GuideWebView.Visibility = Visibility.Hidden;
+        GuideStatusPanel.Visibility = Visibility.Visible;
+        GuideStatusText.Text = "正在載入職業攻略…";
+        RetryGuideButton.Visibility = Visibility.Collapsed;
+        try
+        {
+            if (GuideWebView.CoreWebView2 is null)
+            {
+                var profileDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "MabiLifeAssistant", "GuideWebView");
+                var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profileDirectory);
+                if (_closing)
+                    return;
+                await GuideWebView.EnsureCoreWebView2Async(environment);
+            }
+
+            if (_closing)
+                return;
+
+            var viewer = GuideWebView.CoreWebView2 ?? throw new InvalidOperationException("WebView2 未完成初始化。");
+            viewer.Navigate(GuideUri.AbsoluteUri);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            ShowGuideError("請安裝 Microsoft Edge WebView2 Runtime，再重新載入職業攻略。");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            ShowGuideError("無法開啟職業攻略，請重試。");
+        }
+    }
+
+    private void GuideNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (_closing || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+            return;
+        if (!e.IsSuccess || e.HttpStatusCode >= 400)
+        {
+            ShowGuideError("無法載入職業攻略，請確認網路連線後重試。");
+            return;
+        }
+
+        GuideStatusPanel.Visibility = Visibility.Collapsed;
+        GuideWebView.Visibility = Visibility.Visible;
+    }
+
+    private void ShowGuideError(string message)
+    {
+        if (_closing)
+            return;
+        GuideWebView.Visibility = Visibility.Hidden;
+        GuideStatusText.Text = message;
+        GuideStatusPanel.Visibility = Visibility.Visible;
+        RetryGuideButton.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshHistoryClick(object sender, RoutedEventArgs e) => RefreshHistoryView();
+
+    private void RefreshHistoryView()
+    {
+        var entries = _historyStore.Load().Where(entry => entry.ModuleId != "combat");
+        var items = entries.Select(entry => new ActivityHistoryDisplayItem(
+            entry.StartedAt.ToLocalTime().ToString("MM/dd HH:mm"),
+            string.IsNullOrWhiteSpace(entry.SkillName)
+                ? entry.ActivityName
+                : $"{entry.ActivityName} · {entry.SkillName}",
+            string.IsNullOrWhiteSpace(entry.WindowTitle)
+                ? "未指定視窗"
+                : entry.WindowTitle,
+            entry.Outcome,
+            FormatDuration(entry.Duration))).ToArray();
+
+        HistoryListBox.ItemsSource = items;
+        HistoryEmptyText.Visibility = items.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistorySummaryText.Text = items.Length == 0
+            ? "目前還沒有活動紀錄。"
+            : $"最近顯示 {items.Length} 筆活動；資料只保存在本機。";
+    }
+
+    private static string FormatDuration(TimeSpan duration)
+    {
+        if (duration.TotalHours >= 1)
+            return $"{(int)duration.TotalHours} 小時 {duration.Minutes:00} 分";
+        if (duration.TotalMinutes >= 1)
+            return $"{duration.Minutes} 分 {duration.Seconds:00} 秒";
+        return $"{Math.Max(0, duration.Seconds)} 秒";
+    }
+
+    private void SetNavigationSelection(WpfButton selected)
+    {
+        var buttons = new[] { HomeNavButton, LifeNavButton, GuidesNavButton, HistoryNavButton, SettingsNavButton };
+        foreach (var button in buttons)
+        {
+            button.Background = ReferenceEquals(button, selected) ? new SolidColorBrush(WpfColor.FromRgb(43, 74, 55)) : (WpfBrush)FindResource("PanelRaised");
+            button.BorderBrush = ReferenceEquals(button, selected) ? (WpfBrush)FindResource("Mint") : (WpfBrush)FindResource("Line");
+            button.Foreground = ReferenceEquals(button, selected) ? (WpfBrush)FindResource("Mint") : (WpfBrush)FindResource("TextMain");
+        }
+    }
+
+    private void RefreshWindowsClick(object sender, RoutedEventArgs e) => RefreshWindows(reportStatus: true);
+
+    private void RefreshWindows(bool reportStatus = false)
+    {
+        if (_closing || IsRunning || _testingRecognition || _resizingGameWindow || WindowComboBox.IsDropDownOpen)
+            return;
+
         var previousHandle = SelectedWindow?.Handle ?? IntPtr.Zero;
         var found = GameWindowService.FindVisibleWindows(Process.GetCurrentProcess().Id);
-        _windows.Clear();
-        foreach (var item in found)
-            _windows.Add(item);
+        var selected = WindowSelectionPolicy.Select(found, previousHandle);
+        var changed = !_windows.Select(window => (window.Handle, window.ProcessId, window.Title, window.ProcessName))
+            .SequenceEqual(found.Select(window => (window.Handle, window.ProcessId, window.Title, window.ProcessName)));
+        if (changed)
+        {
+            _refreshingWindows = true;
+            try
+            {
+                _windows.Clear();
+                foreach (var item in found)
+                    _windows.Add(item);
+                WindowComboBox.SelectedItem = selected;
+            }
+            finally
+            {
+                _refreshingWindows = false;
+            }
+        }
+        else
+        {
+            WindowComboBox.SelectedItem = _windows.FirstOrDefault(window => window.Handle == selected?.Handle);
+        }
 
-        WindowComboBox.SelectedItem = previousHandle != IntPtr.Zero
-            ? _windows.FirstOrDefault(x => x.Handle == previousHandle)
-            : null;
+        UpdateWindowDetectionStatus();
+        if (IsLoaded && previousHandle != (SelectedWindow?.Handle ?? IntPtr.Zero))
+            UpdateSelectedWindow();
 
-        if (_windows.Count == 0)
-            SetStatus("找不到可用視窗", "請先開啟瑪奇，再按右上方「重新整理」。", "#E8C78B");
-        else if (SelectedWindow is null)
-            SetStatus("請選取遊戲視窗", "選取視窗後，選好採集項目即可開始。", "#E8C78B");
+        if (SelectedWindow is null && (reportStatus || previousHandle != IntPtr.Zero))
+            SetStatus("等待遊戲視窗", WindowDetectionStatusText.Text, "#E8C78B");
+        UpdateRecognitionUi();
     }
 
     private void WindowSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsLoaded)
+        if (!IsLoaded || _refreshingWindows)
             return;
 
-        _previewTimer.Stop();
+        UpdateWindowDetectionStatus();
+        UpdateSelectedWindow();
+    }
+
+    private void UpdateWindowDetectionStatus()
+    {
+        WindowDetectionStatusText.Text = SelectedWindow is not null
+            ? "已連結視窗；需要切換時可使用上方清單。"
+            : _windows.Count(WindowSelectionPolicy.IsGameWindow) > 1
+                ? "偵測到多個遊戲視窗，請從上方清單選擇角色。"
+                : "正在自動尋找瑪奇 Mobile；開啟遊戲後會自動連結，也可手動選取。";
+    }
+
+    private void UpdateSelectedWindow()
+    {
+        WindowResizeStatusText.Visibility = Visibility.Collapsed;
+        ClearRecognitionMarkers();
+        UpdatePreviewState(resetFrame: true);
+        if (SelectedWindow is { } target)
+        {
+            if (_recognitionUnavailableReason is { } reason)
+                SetStatus("辨識元件無法載入", reason, "#E8C78B");
+            else
+                SetStatus("已選取遊戲視窗", target.Title, "#A6E4C1");
+        }
+        UpdateRecognitionUi();
+    }
+
+    private async void ResizeGameWindowClick(object sender, RoutedEventArgs e)
+    {
+        if (_closing || IsRunning || _testingRecognition || _resizingGameWindow
+            || SelectedWindow is not { } target || !WindowSelectionPolicy.IsGameWindow(target)
+            || sender is not WpfButton { Tag: string preset })
+            return;
+
+        var portrait = preset == "portrait";
+        var height = preset switch
+        {
+            "720" => 720,
+            "1080" => 1080,
+            "1440" => 1440,
+            _ => 0
+        };
+        if (height == 0 && !portrait)
+            return;
+
+        var width = height * 16 / 9;
+        var presetLabel = portrait ? "直式" : $"{height}p";
+        _resizingGameWindow = true;
+        WindowResizeStatusText.Text = $"正在套用{presetLabel}…";
+        WindowResizeStatusText.Visibility = Visibility.Visible;
+        ClearRecognitionMarkers();
+        UpdatePreviewState();
+        UpdateRecognitionUi();
+        try
+        {
+            var (actual, fits) = await GameWindowService.ResizeClientAsync(target, width, height, fitPortrait: portrait);
+            if (_closing)
+                return;
+            var measured = $"{actual.Width:0} × {actual.Height:0}";
+            var matched = portrait ? actual.Height > actual.Width : actual.Width == width && actual.Height == height;
+            var status = matched
+                ? $"已套用{presetLabel}（{measured}）"
+                : $"未能套用{presetLabel}，目前為 {measured}";
+            WindowResizeStatusText.Text = fits ? status : $"{status}。視窗超出螢幕可用範圍。";
+        }
+        catch (InvalidOperationException ex)
+        {
+            if (!_closing)
+                WindowResizeStatusText.Text = ex.Message;
+        }
+        finally
+        {
+            _resizingGameWindow = false;
+            if (!_closing)
+            {
+                UpdatePreviewState();
+                UpdateRecognitionUi();
+            }
+        }
+    }
+
+    private void PreviewSettingsChanged(object sender, RoutedEventArgs e)
+    {
+        _settings.PreviewEnabled = PreviewEnabledCheckBox.IsChecked == true;
+        if (PreviewFrameRateComboBox.SelectedItem is int fps)
+            _settings.PreviewFramesPerSecond = fps;
+        ApplyPreviewSettings();
+        UpdatePreviewState();
+        SaveSettings();
+    }
+
+    private void AutoContinueWorkChanged(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoContinueWork = AutoContinueWorkCheckBox.IsChecked == true;
+        SaveSettings();
+    }
+
+    private void AutoCleanBackpackChanged(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoCleanBackpack = AutoCleanBackpackCheckBox.IsChecked == true;
+        SaveSettings();
+    }
+
+    private void ApplyPreviewSettings()
+    {
+        PreviewFrameRateComboBox.IsEnabled = _settings.PreviewEnabled;
+        _previewTimer.Interval = TimeSpan.FromSeconds(1d / _settings.PreviewFramesPerSecond);
+    }
+
+    private bool CanShowPreview => !_closing && !_resizingGameWindow && _settings.PreviewEnabled
+        && LifeWorkspacePanel.IsVisible && WindowState != WindowState.Minimized
+        && SelectedWindow is not null;
+
+    private void UpdatePreviewState(bool resetFrame = false)
+    {
+        var active = CanShowPreview;
+        if (!active || resetFrame)
+        {
+            _previewTimer.Stop();
+            _previewRevision++;
+            ShowPreviewPlaceholder(!_settings.PreviewEnabled ? "預覽已關閉"
+                : SelectedWindow is null ? WindowDetectionStatusText.Text : "正在擷取視窗…");
+        }
+
+        if (active && !_previewTimer.IsEnabled)
+        {
+            _previewTimer.Start();
+            _ = RefreshPreviewAsync();
+        }
+    }
+
+    private void ShowPreviewPlaceholder(string message)
+    {
         PreviewImage.Source = null;
         PreviewImage.Visibility = Visibility.Collapsed;
         PreviewTag.Visibility = Visibility.Collapsed;
-        ClearRecognitionMarkers();
-        PreviewPlaceholder.Visibility = SelectedWindow is null ? Visibility.Visible : Visibility.Collapsed;
-        if (SelectedWindow is { } target)
-        {
-            PreviewPlaceholder.Text = "正在擷取視窗…";
-            PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewTag.Visibility = Visibility.Visible;
-            _previewTimer.Start();
-            _ = RefreshPreviewAsync();
-            SetStatus("已選取遊戲視窗", target.Title, "#A6E4C1");
-        }
-        UpdateRecognitionUi();
+        PreviewPlaceholder.Text = message;
+        PreviewPlaceholder.Visibility = Visibility.Visible;
+        PreviewOverlay.Children.Clear();
     }
 
     private async void PreviewTimerTick(object? sender, EventArgs e) => await RefreshPreviewAsync();
 
     private async Task RefreshPreviewAsync()
     {
-        var target = SelectedWindow;
-        if (target is null || _captureBusy || !GameWindowService.IsUsable(target.Handle))
+        if (!CanShowPreview || _captureBusy || SelectedWindow is not { } target)
             return;
 
+        if (!GameWindowService.IsUsable(target.Handle))
+        {
+            const string unavailable = "請還原遊戲視窗以繼續預覽。";
+            if (PreviewPlaceholder.Text != unavailable || !PreviewPlaceholder.IsVisible)
+                ShowPreviewPlaceholder(unavailable);
+            return;
+        }
+
+        var revision = _previewRevision;
         _captureBusy = true;
         try
         {
             var bitmap = await Task.Run(() => GameWindowService.CaptureClient(target.Handle));
-            if (_closing || SelectedWindow?.Handle != target.Handle)
+            if (_closing || revision != _previewRevision)
                 return;
 
+            var previous = PreviewImage.Source as BitmapSource;
             PreviewImage.Source = bitmap;
             PreviewImage.Visibility = Visibility.Visible;
+            PreviewTag.Visibility = Visibility.Visible;
             PreviewPlaceholder.Visibility = Visibility.Collapsed;
-            RenderRecognitionMarkers();
-            PreviewTagText.Text = "即時預覽";
-            PreviewTagText.Foreground = new SolidColorBrush(WpfColor.FromRgb(223, 233, 225));
+            if (previous?.PixelWidth != bitmap.PixelWidth || previous?.PixelHeight != bitmap.PixelHeight)
+                RenderRecognitionMarkers();
         }
         catch (Exception ex)
         {
-            if (!_closing && SelectedWindow?.Handle == target.Handle)
+            const string captureError = "無法擷取此視窗，請確認遊戲在視窗模式下且未最小化。";
+            if (!_closing && revision == _previewRevision
+                && (PreviewPlaceholder.Text != captureError || !PreviewPlaceholder.IsVisible))
             {
-                PreviewImage.Visibility = Visibility.Collapsed;
-                PreviewPlaceholder.Text = "無法擷取此視窗。請確認遊戲未最小化，並嘗試將遊戲切換為視窗模式。";
-                PreviewPlaceholder.Visibility = Visibility.Visible;
-                PreviewTagText.Text = "預覽中斷";
-                PreviewTagText.Foreground = new SolidColorBrush(WpfColor.FromRgb(232, 199, 139));
-                SetErrorStatus("預覽擷取失敗", BuildErrorDetail(ex));
+                ShowPreviewPlaceholder(captureError);
+                if (!IsRunning && !_testingRecognition)
+                    SetErrorStatus("預覽擷取失敗", BuildErrorDetail(ex));
             }
         }
         finally
@@ -292,11 +668,15 @@ public partial class MainWindow : Window
             if (lines is null)
                 throw new InvalidOperationException("測試期間偵測到鍵盤或滑鼠操作，已停止辨識。");
 
-            var recognized = RecognitionRules.CountRecognizedSkills(lines);
             var frame = await Task.Run(() => GameWindowService.CaptureClient(target.Handle));
-            var buttonCount = GameWindowService.FindProceedButtons(frame).Count(point => point.HasValue);
+            var frameLines = await _recognizer.RecognizeAsync(frame, CancellationToken.None);
+            var recognized = RecognitionRules.CountRecognizedSkills(frameLines);
+            var buttonCount = GameWindowService.FindProceedButtons(frame, frameLines).Count(point => point.HasValue);
             PreviewHelpText.Text = "辨識成功：已在遊戲視窗開啟「生活力指南」。預覽畫面僅供查看。";
-            SetStatus("辨識測試完成", $"已確認指南，文字辨識到 {recognized}/8 種技能，找到 {buttonCount}/8 個卡片按鈕；沒有選取採集項目。", "#A6E4C1");
+            var detail = frame.PixelHeight > frame.PixelWidth
+                ? $"已確認直式指南，這一頁找到 {buttonCount} 個可操作項目。自動生活會拖動列表尋找所選技能。"
+                : $"已確認指南，文字辨識到 {recognized}/8 種技能，找到 {buttonCount}/8 個卡片按鈕。";
+            SetStatus("辨識測試完成", detail, "#A6E4C1");
         }
         catch (Exception ex)
         {
@@ -383,19 +763,21 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("偵測到你的鍵盤或滑鼠操作，已停止辨識。");
 
             var frame = await Task.Run(() => GameWindowService.CaptureClient(target.Handle));
-            var boxes = GameWindowService.FindSkillCardBounds(frame);
+            var frameLines = await _recognizer!.RecognizeAsync(frame, CancellationToken.None);
+            var boxes = GameWindowService.FindSkillCardBounds(frame, frameLines);
             var markers = boxes.Select((box, index) => box is { } value
                 ? new RecognitionMarker(SkillNames[index], value, index == _selectedSkillIndex ? "#A6E4C1" : "#78B9FF")
                 : null)
                 .Where(marker => marker is not null)
                 .Cast<RecognitionMarker>()
                 .ToArray();
-            if (markers.Length != SkillNames.Length)
+            var portrait = frame.PixelHeight > frame.PixelWidth;
+            if (portrait ? markers.Length == 0 : markers.Length != SkillNames.Length)
                 throw new InvalidOperationException($"生活力指南已確認，但只找到 {markers.Length}/8 個採集項目；已停止，沒有選取技能。");
 
             SetRecognitionMarkers(markers);
-            PreviewHelpText.Text = "辨識成功：已在預覽畫面框出八個採集項目；綠色框是目前選取項目。";
-            SetStatus("採集項目辨識成功", "已框出八個支援項目，這次測試沒有點選任何「進行」。", "#A6E4C1");
+            PreviewHelpText.Text = "已在預覽畫面框出可操作的採集項目。綠色框是目前選取項目。";
+            SetStatus("採集項目辨識成功", $"已框出目前畫面可操作的 {markers.Length} 個採集項目。", "#A6E4C1");
             await RefreshPreviewAsync();
         }
         catch (Exception ex)
@@ -527,9 +909,10 @@ public partial class MainWindow : Window
 
         var frame = await Task.Run(() => GameWindowService.CaptureClient(target.Handle), cancellationToken);
         var cropLeft = Math.Clamp((int)Math.Round(frame.PixelWidth * 0.03), 0, Math.Max(0, frame.PixelWidth - 1));
-        var cropTop = Math.Clamp((int)Math.Round(frame.PixelHeight * 0.10), 0, Math.Max(0, frame.PixelHeight - 1));
+        var portrait = frame.PixelHeight > frame.PixelWidth;
+        var cropTop = Math.Clamp((int)Math.Round(frame.PixelHeight * (portrait ? 0.62 : 0.10)), 0, Math.Max(0, frame.PixelHeight - 1));
         var cropWidth = Math.Clamp((int)Math.Round(frame.PixelWidth * 0.55), 1, frame.PixelWidth - cropLeft);
-        var cropHeight = Math.Clamp((int)Math.Round(frame.PixelHeight * 0.55), 1, frame.PixelHeight - cropTop);
+        var cropHeight = Math.Clamp((int)Math.Round(frame.PixelHeight * (portrait ? 0.30 : 0.55)), 1, frame.PixelHeight - cropTop);
         var crop = new CroppedBitmap(frame, new Int32Rect(cropLeft, cropTop, cropWidth, cropHeight));
         crop.Freeze();
         var scaled = new TransformedBitmap(crop, new ScaleTransform(2, 2));
@@ -546,19 +929,25 @@ public partial class MainWindow : Window
         }).ToArray();
     }
 
-    private static async Task<bool> IsLifeSkillsGuideAsync(
+    private async Task<bool> IsLifeSkillsGuideAsync(
         WindowChoice target,
         IReadOnlyList<RecognizedLine> lines,
         CancellationToken cancellationToken)
     {
+        var size = GameWindowService.GetClientSize(target.Handle);
+        if (size.Height > size.Width)
+            return PortraitLifeGuide.IsVisible(lines, (int)size.Width, (int)size.Height);
+
         if (RecognitionRules.IsLifeSkillsGuide(lines))
             return true;
 
-        // Small Chinese labels can be missed at different game scaling levels. The
-        // guide has a distinctive eight-card layout, so use all eight green buttons
-        // as a second visual confirmation when OCR is incomplete.
+        // If the guide title is missed, confirm all supported skill labels against
+        // their own buttons in one fresh frame, including guides with extra rows.
+        if (_recognizer is null)
+            return false;
         var frame = await Task.Run(() => GameWindowService.CaptureClient(target.Handle), cancellationToken);
-        return GameWindowService.FindProceedButtons(frame).Count(point => point.HasValue) == SkillNames.Length;
+        var frameLines = await _recognizer.RecognizeAsync(frame, cancellationToken);
+        return GameWindowService.FindProceedButtons(frame, frameLines).Count(point => point.HasValue) == SkillNames.Length;
     }
 
     private void SkillSelectionChanged(object sender, RoutedEventArgs e)
@@ -569,22 +958,6 @@ public partial class MainWindow : Window
             _settings.SelectedSkillIndex = index;
             SaveSettings();
             UpdateRecognitionUi();
-        }
-    }
-
-    private void InputStabilityChanged(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded)
-            return;
-
-        _settings.RequireInputStability = InputStabilityCheckBox.IsChecked == true;
-        SaveSettings();
-        if (!IsRunning)
-        {
-            var detail = _settings.RequireInputStability
-                ? $"鍵盤與滑鼠停止操作 {IdleSeconds} 秒，且指南針穩定後才會開始。"
-                : $"已關閉輸入穩定等待，只會等待指南針穩定 {IdleSeconds} 秒。";
-            SetStatus("設定已更新", detail, "#A6E4C1");
         }
     }
 
@@ -684,10 +1057,12 @@ public partial class MainWindow : Window
 
     private void UpdateHotkeyLabels()
     {
-        if (StartHotkeyButton is null || StopHotkeyButton is null)
+        if (StartHotkeyButton is null || StopHotkeyButton is null || SettingsStartHotkeyButton is null || SettingsStopHotkeyButton is null)
             return;
         StartHotkeyButton.Content = FormatHotkey(_settings.StartHotkeyVirtualKey);
         StopHotkeyButton.Content = FormatHotkey(_settings.StopHotkeyVirtualKey);
+        SettingsStartHotkeyButton.Content = FormatHotkey(_settings.StartHotkeyVirtualKey);
+        SettingsStopHotkeyButton.Content = FormatHotkey(_settings.StopHotkeyVirtualKey);
     }
 
     private static bool IsUsableHotkey(int virtualKey) => AutomationSettingsStore.IsUsableHotkey(virtualKey);
@@ -724,17 +1099,20 @@ public partial class MainWindow : Window
         CopyDebugButton.IsEnabled = false;
         var cts = new CancellationTokenSource();
         _runCancellation = cts;
+        _activeHistoryEntry = ActivityHistoryEntry.Start(
+            "life",
+            "自動生活",
+            SkillNames[_selectedSkillIndex],
+            SelectedWindow?.Title ?? "未指定視窗");
         _automationStage = "初始化自動流程";
         SetRunningUi(true);
-        var inputWaitText = _settings.RequireInputStability
-            ? $"輸入停止後，持續穩定 {IdleSeconds} 秒"
-            : "已關閉輸入穩定等待";
-        SetStatus("閒置中", $"{inputWaitText}，並確認指南針穩定後會執行「{SkillNames[_selectedSkillIndex]}」。", "#A6E4C1");
+        SetStatus("閒置中", $"鍵鼠停止操作 {AutomationOrchestrator.InputStabilitySeconds} 秒且指南針穩定後，執行「{SkillNames[_selectedSkillIndex]}」。", "#A6E4C1");
 
         var runFailed = false;
+        string? stopReason = null;
         try
         {
-            await RunAutomationAsync(cts.Token);
+            stopReason = await RunAutomationAsync(cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -751,14 +1129,17 @@ public partial class MainWindow : Window
             {
                 _runCancellation = null;
                 SetRunningUi(false);
-                if (!_closing && !runFailed)
+                if (!_closing && !runFailed && stopReason is null)
                     SetStatus("已暫停", "按「開始自動生活」即可再次啟動。按 Esc 也能緊急暫停。", "#92A198");
             }
+            CompleteActiveHistory(
+                runFailed ? "失敗" : stopReason is null ? "已暫停" : "缺少道具",
+                runFailed ? _automationStage : stopReason ?? "使用者停止或暫停流程。");
             cts.Dispose();
         }
     }
 
-    private async Task RunAutomationAsync(CancellationToken cancellationToken)
+    private Task<string> RunAutomationAsync(CancellationToken cancellationToken)
     {
         var target = SelectedWindow ?? throw new InvalidOperationException("請先選取遊戲視窗。");
         if (_recognizer is null)
@@ -767,22 +1148,30 @@ public partial class MainWindow : Window
         var orchestrator = new AutomationOrchestrator(
             target,
             _selectedSkillIndex,
-            _settings.RequireInputStability,
             () => _activityMonitor.LastUserInputMilliseconds,
             OpenLifeSkillsGuideAsync,
             HasUserActedSince,
             stage => _automationStage = stage,
             SetRunState,
-            exception => SetErrorStatus("無法切換至遊戲視窗", BuildAutomationErrorDetail(exception)));
+            exception => SetErrorStatus("無法切換至遊戲視窗", BuildAutomationErrorDetail(exception)),
+            _recognizer.RecognizeAsync,
+            onSkillChanged: nextSkillIndex =>
+            {
+                var nextSkill = SkillNames[nextSkillIndex];
+                CompleteActiveHistory("缺少道具", $"切換至「{nextSkill}」。");
+                _activeHistoryEntry = ActivityHistoryEntry.Start("life", "自動生活", nextSkill, target.Title);
+            },
+            shouldContinueAfterMissingItems: () => _settings.AutoContinueWork,
+            shouldCleanBackpack: () => _settings.AutoCleanBackpack);
 
-        await orchestrator.RunAsync(cancellationToken);
+        return orchestrator.RunAsync(cancellationToken);
     }
 
     private string BuildAutomationErrorDetail(Exception exception)
     {
-        var skill = _selectedSkillIndex >= 0 && _selectedSkillIndex < SkillNames.Length
+        var skill = _activeHistoryEntry?.SkillName ?? (_selectedSkillIndex >= 0 && _selectedSkillIndex < SkillNames.Length
             ? SkillNames[_selectedSkillIndex]
-            : "未指定";
+            : "未指定");
         var window = SelectedWindow?.Title ?? "未指定";
         var cause = exception.Message.Trim();
         var suggestion = _automationStage switch
@@ -790,8 +1179,11 @@ public partial class MainWindow : Window
             "搜尋遊戲畫面中的指南針或工作圖案" => "請確認遊戲視窗仍可見、沒有最小化，且指南針或工作圖案沒有被其他視窗遮住。",
             "辨識生活力指南" => "請確認遊戲畫面已穩定，並重新選取遊戲視窗後再試。",
             "定位所選採集項目" => "請確認生活力指南仍顯示八個採集項目，且遊戲視窗比例沒有在執行中改變。",
+            "拖動直式採集列表" => "請確認生活力指南顯示的是採集列表，並讓遊戲視窗完整顯示在螢幕內。",
             "等待遊戲確認視窗" => "請確認點擊進行後確實出現確認視窗；若版面改變，請重新辨識採集項目。",
             "確認十次採集" => "請確認確認按鈕仍在畫面中，並重新開始自動流程。",
+            "取消缺少道具提示" => "請關閉缺少道具提示，再重新開始自動流程。",
+            "清理背包" => "請查看遊戲的背包重量與整理狀態後再繼續。",
             "切換至指定遊戲視窗" => "請將遊戲視窗恢復、保持可見，並重新選取指定視窗。",
             _ => "請重新選取遊戲視窗後再試；若再次發生，保留這段錯誤訊息。"
         };
@@ -825,6 +1217,18 @@ public partial class MainWindow : Window
         _lastDebugDetails = $"【{title}】\n{detail}";
         CopyDebugButton.IsEnabled = true;
         SetStatus(title, detail, "#E8C78B");
+    }
+
+    private void CompleteActiveHistory(string outcome, string detail)
+    {
+        if (_activeHistoryEntry is not { } entry)
+            return;
+
+        entry.Complete(outcome, detail);
+        _ = _historyStore.Append(entry);
+        _activeHistoryEntry = null;
+        if (HistoryPanel.Visibility == Visibility.Visible)
+            RefreshHistoryView();
     }
 
     private void CopyDebugClick(object sender, RoutedEventArgs e)
@@ -890,27 +1294,63 @@ public partial class MainWindow : Window
 
     private void UpdateRecognitionUi()
     {
-        var busy = IsRunning || _testingRecognition;
+        var busy = IsRunning || _testingRecognition || _resizingGameWindow;
         var editingHotkey = _hotkeyCaptureTarget != HotkeyCaptureTarget.None;
         RecognitionStatusText.Text = _recognizer is not null
-            ? SelectedWindow is null ? "辨識就緒 · 請先選取遊戲視窗" : "辨識就緒 · 預覽僅供查看"
+            ? SelectedWindow is null ? "辨識就緒 · 等待自動偵測遊戲視窗" : "辨識就緒 · 預覽僅供查看"
             : _recognitionUnavailableReason ?? "正在載入繁體中文辨識…";
         SkillTargetHelpText.Text = _recognizer is not null
             ? "先確認指南，再找該卡片的綠色「進行」按鈕"
             : "需要 Windows 繁體中文 OCR 元件";
+        SettingsStoragePathText.Text = $"設定檔：{AutomationSettingsStore.DefaultPath}";
+        UpdateOcrAccelerationStatus();
         TestRecognitionButton.IsEnabled = !busy && SelectedWindow is not null && _recognizer is not null;
         RecognizeLifePowerButton.IsEnabled = !busy && SelectedWindow is not null && _recognizer is not null;
         RecognizeSkillButton.IsEnabled = !busy && SelectedWindow is not null && _recognizer is not null;
-        InputStabilityCheckBox.IsEnabled = !busy && !editingHotkey;
         StartHotkeyButton.IsEnabled = !busy && !editingHotkey;
         StopHotkeyButton.IsEnabled = !busy && !editingHotkey;
+        SettingsStartHotkeyButton.IsEnabled = !busy && !editingHotkey;
+        SettingsStopHotkeyButton.IsEnabled = !busy && !editingHotkey;
         StartButton.IsEnabled = !busy && CanStart();
+        StartButton.ToolTip = IsRunning ? "生活助手執行中。"
+            : _testingRecognition ? "請等待目前的辨識完成。"
+            : _resizingGameWindow ? "請等待遊戲視窗尺寸調整完成。"
+            : SelectedWindow is null ? "等待自動偵測遊戲視窗，也可手動選取。"
+            : !GameWindowService.IsUsable(SelectedWindow.Handle) ? "請還原遊戲視窗，確認遊戲未關閉或最小化。"
+            : _recognizer is null ? _recognitionUnavailableReason ?? "正在載入辨識元件，請稍候。"
+            : "開始執行所選的生活技能。";
+        ToolTipService.SetShowOnDisabled(StartButton, true);
         WindowComboBox.IsEnabled = !busy;
+        WindowSizePresets.IsEnabled = !busy && SelectedWindow is { } target && WindowSelectionPolicy.IsGameWindow(target);
+        RefreshWindowsButton.IsEnabled = !busy;
         foreach (var item in GetSkillButtons())
             item.IsEnabled = !busy;
+        UpdateHomeSessionSummary();
     }
 
-    private bool CanStart() => SelectedWindow is { } target
+    private void OcrAccelerationSettingChanged(object sender, RoutedEventArgs e)
+    {
+        _settings.EnableOcrHardwareAcceleration = OcrHardwareAccelerationCheckBox.IsChecked == true;
+        SaveSettings();
+        UpdateOcrAccelerationStatus();
+    }
+
+    private void UpdateOcrAccelerationStatus()
+    {
+        var current = _recognizer switch
+        {
+            { UsingGpu: true } => "目前使用 GPU 加速",
+            { GpuRequested: true } => "GPU 加速不可用，目前使用 CPU",
+            not null => "目前使用 CPU",
+            _ when _recognitionUnavailableReason is not null => "文字辨識元件無法載入",
+            _ => "正在載入文字辨識"
+        };
+        OcrAccelerationStatusText.Text = _settings.EnableOcrHardwareAcceleration == _useGpuAtStartup
+            ? current
+            : $"{current}。重新開啟助手後套用新設定。";
+    }
+
+    private bool CanStart() => !_resizingGameWindow && SelectedWindow is { } target
                                && GameWindowService.IsUsable(target.Handle)
                                && _recognizer is not null;
 
@@ -924,6 +1364,9 @@ public partial class MainWindow : Window
         HeaderStatusText.Text = title;
         RunStatusText.Text = title;
         RunDetailText.Text = detail;
+        HomeStatusTitle.Text = title;
+        HomeStatusDetail.Text = detail;
+        UpdateHomeSessionSummary();
         var color = (WpfColor)System.Windows.Media.ColorConverter.ConvertFromString(colorHex);
         var accent = new SolidColorBrush(color);
         var softAccent = new SolidColorBrush(WpfColor.FromArgb(42, color.R, color.G, color.B));
@@ -946,6 +1389,16 @@ public partial class MainWindow : Window
                         : "•";
     }
 
+    private void UpdateHomeSessionSummary()
+    {
+        if (HomeSessionText is null)
+            return;
+
+        var session = SelectedWindow;
+        HomeSessionText.Text = session is null ? "等待偵測遊戲視窗" : session.DisplayName;
+        HomeSessionText.ToolTip = session?.Title ?? "等待偵測遊戲視窗";
+    }
+
     private void SaveSettings()
     {
         _ = AutomationSettingsStore.Save(_settings, _selectedSkillIndex);
@@ -957,7 +1410,10 @@ public partial class MainWindow : Window
     private void WindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _closing = true;
+        _windowScanTimer.Stop();
+        GuideWebView.Dispose();
         _runCancellation?.Cancel();
+        CompleteActiveHistory("已關閉", "程式關閉時結束活動。");
         _previewTimer.Stop();
         _activityMonitor.HotkeyPressed -= UserHotkeyPressed;
         _activityMonitor.Dispose();
@@ -993,12 +1449,4 @@ public partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
     private static extern int DwmSetWindowAttribute(IntPtr handle, uint attribute, ref int value, uint valueSize);
 
-}
-
-internal sealed class WindowChoice
-{
-    public IntPtr Handle { get; init; }
-    public string Title { get; init; } = string.Empty;
-    public string ProcessName { get; init; } = string.Empty;
-    public string DisplayName { get; init; } = string.Empty;
 }

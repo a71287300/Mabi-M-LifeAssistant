@@ -11,6 +11,7 @@ internal static class RecognitionRules
         double width,
         double height)
     {
+        var portrait = height > width;
         var labels = lines.Where(line =>
         {
             var text = ScreenTextRecognizer.Normalize(line.Text);
@@ -19,13 +20,13 @@ internal static class RecognitionRules
                    && !text.Contains("技能", StringComparison.Ordinal)
                    && line.Bounds.X >= width * 0.04
                    && line.Bounds.X <= width * 0.50
-                   && line.Bounds.Y >= height * 0.10
-                   && line.Bounds.Y <= height * 0.60;
+                   && line.Bounds.Y >= height * (portrait ? 0.64 : 0.10)
+                   && line.Bounds.Y <= height * (portrait ? 0.89 : 0.60);
         });
 
         foreach (var label in labels.OrderBy(line => line.Bounds.Y))
         {
-            if (ScreenTextRecognizer.Normalize(label.Text)
+            if (!portrait && ScreenTextRecognizer.Normalize(label.Text)
                 .Equals(ScreenTextRecognizer.Normalize("生活力"), StringComparison.Ordinal))
                 return label;
 
@@ -35,7 +36,8 @@ internal static class RecognitionRules
             var labelCenterY = label.Bounds.Y + label.Bounds.Height / 2;
             var labelRight = label.Bounds.Right;
             var nearbyValue = lines
-                .Where(line => line.Text.Any(char.IsDigit))
+                .Where(line => portrait ? ScreenTextRecognizer.Normalize(line.Text).All(char.IsDigit)
+                    && line.Text.Any(char.IsDigit) : line.Text.Any(char.IsDigit))
                 .Where(line => Math.Abs(line.Bounds.Y + line.Bounds.Height / 2 - labelCenterY)
                                <= Math.Max(36, label.Bounds.Height * 1.5))
                 .Where(line => line.Bounds.X >= labelRight - 12

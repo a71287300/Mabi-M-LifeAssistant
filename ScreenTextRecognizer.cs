@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows.Media.Imaging;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.EP.WebGpu;
 using RapidOcrNet;
 using SkiaSharp;
 
@@ -7,12 +10,26 @@ namespace MabiLifeAssistant;
 
 internal sealed class ScreenTextRecognizer : IDisposable
 {
-    private readonly RapidOcr _engine;
+    private static readonly Lazy<OrtEpDevice> GpuDevice = new(FindGpuDevice);
+    private readonly RapidOcrModelSet _modelSet;
     private readonly object _engineLock = new();
+    private RapidOcr _engine;
+    private volatile bool _usingGpu;
 
-    private ScreenTextRecognizer(RapidOcr engine) => _engine = engine;
+    private ScreenTextRecognizer(RapidOcrModelSet modelSet, RapidOcr engine, bool gpuRequested, bool usingGpu)
+    {
+        _modelSet = modelSet;
+        _engine = engine;
+        GpuRequested = gpuRequested;
+        _usingGpu = usingGpu;
+    }
 
-    public static ScreenTextRecognizer Create()
+    public bool GpuRequested { get; }
+    public bool UsingGpu => _usingGpu;
+
+    public static ScreenTextRecognizer Create() => Create(preferGpu: false);
+
+    public static ScreenTextRecognizer Create(bool preferGpu)
     {
         var baseDirectory = AppContext.BaseDirectory;
         var modelDirectory = Path.Combine(baseDirectory, "models", "v6");
@@ -30,9 +47,50 @@ internal sealed class ScreenTextRecognizer : IDisposable
                 throw new InvalidOperationException($"RapidOCR 模型檔案遺失：{path}");
         }
 
+        if (preferGpu)
+        {
+            try
+            {
+                using var options = RapidOcr.GetDefaultSessionOptions();
+                options.AppendExecutionProvider(OrtEnv.Instance(), new[] { GpuDevice.Value }, new Dictionary<string, string>());
+                return new ScreenTextRecognizer(modelSet, LoadEngine(modelSet, options), gpuRequested: true, usingGpu: true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"OCR GPU initialization failed: {ex}");
+            }
+        }
+
+        return new ScreenTextRecognizer(modelSet, LoadEngine(modelSet), gpuRequested: preferGpu, usingGpu: false);
+    }
+
+    private static OrtEpDevice FindGpuDevice()
+    {
+        var environment = OrtEnv.Instance();
+        var publishedLibrary = Path.Combine(AppContext.BaseDirectory, "onnxruntime_providers_webgpu.dll");
+        var library = File.Exists(publishedLibrary) ? publishedLibrary : WebGpuEp.GetLibraryPath();
+        environment.RegisterExecutionProviderLibrary("MabiLifeAssistantWebGpu", library);
+        return environment.GetEpDevices().FirstOrDefault(device =>
+            device.EpName == WebGpuEp.GetEpName() && device.HardwareDevice.Type == OrtHardwareDeviceType.GPU)
+            ?? throw new NotSupportedException("找不到可使用的 GPU。");
+    }
+
+    private static RapidOcr LoadEngine(RapidOcrModelSet modelSet, SessionOptions? options = null)
+    {
         var engine = new RapidOcr();
-        engine.InitModels(modelSet);
-        return new ScreenTextRecognizer(engine);
+        try
+        {
+            if (options is null)
+                engine.InitModels(modelSet);
+            else
+                engine.InitModels(modelSet, options);
+            return engine;
+        }
+        catch
+        {
+            engine.Dispose();
+            throw;
+        }
     }
 
     public Task<IReadOnlyList<RecognizedLine>> RecognizeAsync(BitmapSource source, CancellationToken cancellationToken)
@@ -51,7 +109,7 @@ internal sealed class ScreenTextRecognizer : IDisposable
                                ?? throw new InvalidOperationException("RapidOCR 無法解碼遊戲畫面。");
             lock (_engineLock)
             {
-                var result = _engine.Detect(bitmap, RapidOcrOptions.PPOCRv6);
+                var result = Detect(bitmap);
                 return result.TextBlocks
                     .Where(block => !string.IsNullOrWhiteSpace(block.Text))
                     .Select(block => new RecognizedLine(block.Text.Trim(), ToBounds(block.BoxPoints)))
@@ -59,6 +117,23 @@ internal sealed class ScreenTextRecognizer : IDisposable
                     .ToArray();
             }
         }, cancellationToken);
+    }
+
+    private OcrResult Detect(SKBitmap bitmap)
+    {
+        try
+        {
+            return _engine.Detect(bitmap, RapidOcrOptions.PPOCRv6);
+        }
+        catch (OnnxRuntimeException ex) when (_usingGpu)
+        {
+            Debug.WriteLine($"OCR GPU inference failed: {ex}");
+            var cpuEngine = LoadEngine(_modelSet);
+            _engine.Dispose();
+            _engine = cpuEngine;
+            _usingGpu = false;
+            return _engine.Detect(bitmap, RapidOcrOptions.PPOCRv6);
+        }
     }
 
     private static System.Windows.Rect ToBounds(IReadOnlyList<SKPointI> points)
@@ -76,7 +151,11 @@ internal sealed class ScreenTextRecognizer : IDisposable
     public static string Normalize(string value) =>
         System.Text.RegularExpressions.Regex.Replace(value, @"[\s\p{P}\p{S}]", string.Empty);
 
-    public void Dispose() => _engine.Dispose();
+    public void Dispose()
+    {
+        lock (_engineLock)
+            _engine.Dispose();
+    }
 }
 
 internal sealed record RecognizedLine(string Text, System.Windows.Rect Bounds);

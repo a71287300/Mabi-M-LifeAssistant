@@ -9,7 +9,11 @@ internal sealed class AutomationSettings
     public int SelectedSkillIndex { get; set; }
     public int StartHotkeyVirtualKey { get; set; } = AutomationSettingsStore.DefaultStartHotkey;
     public int StopHotkeyVirtualKey { get; set; } = AutomationSettingsStore.DefaultStopHotkey;
-    public bool RequireInputStability { get; set; } = true;
+    public bool PreviewEnabled { get; set; } = true;
+    public int PreviewFramesPerSecond { get; set; } = AutomationSettingsStore.DefaultPreviewFramesPerSecond;
+    public bool EnableOcrHardwareAcceleration { get; set; }
+    public bool AutoContinueWork { get; set; } = true;
+    public bool AutoCleanBackpack { get; set; }
 }
 
 internal static class AutomationSettingsStore
@@ -17,6 +21,8 @@ internal static class AutomationSettingsStore
     public const int CurrentVersion = 3;
     public const int DefaultStartHotkey = 0x21;
     public const int DefaultStopHotkey = 0x22;
+    public const int DefaultPreviewFramesPerSecond = 10;
+    public static IReadOnlyList<int> PreviewFrameRates { get; } = Array.AsReadOnly(new[] { 5, 10, 15, 30 });
     private const int VirtualKeyEscape = 0x1B;
 
     public static string DefaultPath => Path.Combine(
@@ -79,12 +85,14 @@ internal static class AutomationSettingsStore
         {
             settings.StartHotkeyVirtualKey = DefaultStartHotkey;
             settings.StopHotkeyVirtualKey = DefaultStopHotkey;
-            settings.RequireInputStability = true;
             settings.SettingsVersion = CurrentVersion;
         }
 
         settings.SettingsVersion = CurrentVersion;
         settings.SelectedSkillIndex = Math.Clamp(settings.SelectedSkillIndex, 0, SkillCatalog.Names.Length - 1);
+        if (!PreviewFrameRates.Contains(settings.PreviewFramesPerSecond))
+            settings.PreviewFramesPerSecond = DefaultPreviewFramesPerSecond;
+
         settings.StartHotkeyVirtualKey = IsUsableHotkey(settings.StartHotkeyVirtualKey)
             ? settings.StartHotkeyVirtualKey
             : DefaultStartHotkey;
